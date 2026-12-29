@@ -68,6 +68,7 @@ export default function ProposalPage() {
 
         <article className="card details-card">
           <h2>Link de pagamento</h2>
+          <p>O titular que assinará a locação deve ter 18 anos completos. Após a confirmação do pagamento, o espaço confere o documento no link de assinatura.</p>
           {lookup.activePaymentOrder ? (
             <>
               <div className="line-card">

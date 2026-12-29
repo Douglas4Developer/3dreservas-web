@@ -2,14 +2,12 @@ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts'
 import {
   adminClient,
   appUrl,
-  buildContractHtml,
+  prepareReservationContract,
   corsHeaders,
   ensureSecureLink,
-  generateContractPdfBytes,
   jsonResponse,
   queueOrSendWhatsapp,
   requireAuthenticatedUser,
-  uploadContractPdf,
 } from '../_shared/index.ts'
 
 serve(async (req) => {
@@ -19,7 +17,7 @@ serve(async (req) => {
     const auth = await requireAuthenticatedUser(req)
     if (auth.error) return auth.error
 
-    const { reservationId } = await req.json()
+    const { reservationId, contractTermsJson } = await req.json()
     if (!reservationId) return jsonResponse({ error: 'reservationId é obrigatório.' }, 400)
 
     const { data: reservation, error: reservationError } = await adminClient
@@ -30,72 +28,7 @@ serve(async (req) => {
 
     if (reservationError || !reservation) return jsonResponse({ error: 'Reserva não encontrada.' }, 404)
 
-    const { data: existing } = await adminClient
-      .from('contracts')
-      .select('*')
-      .eq('reservation_id', reservation.id)
-      .maybeSingle()
-
-    const html = buildContractHtml(reservation, existing)
-    const documentHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(html)).then((buffer) =>
-      Array.from(new Uint8Array(buffer)).map((byte) => byte.toString(16).padStart(2, '0')).join(''),
-    )
-
-    let contract
-    if (existing) {
-      const { data, error } = await adminClient
-        .from('contracts')
-        .update({
-          status: reservation.status === 'reservado' ? 'liberado_assinatura' : 'rascunho',
-          html_content: html,
-          generated_at: new Date().toISOString(),
-          released_at: reservation.status === 'reservado' ? new Date().toISOString() : null,
-          document_hash: documentHash,
-          template_key: 'default_v1',
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', existing.id)
-        .select('*')
-        .single()
-      if (error) return jsonResponse({ error: error.message }, 400)
-      contract = data
-    } else {
-      const { data, error } = await adminClient
-        .from('contracts')
-        .insert({
-          reservation_id: reservation.id,
-          version: 1,
-          status: reservation.status === 'reservado' ? 'liberado_assinatura' : 'rascunho',
-          html_content: html,
-          generated_at: new Date().toISOString(),
-          released_at: reservation.status === 'reservado' ? new Date().toISOString() : null,
-          document_hash: documentHash,
-          template_key: 'default_v1',
-        })
-        .select('*')
-        .single()
-      if (error) return jsonResponse({ error: error.message }, 400)
-      contract = data
-    }
-
-    const pdfBytes = await generateContractPdfBytes({
-      contract,
-      reservation,
-      signatures: [],
-    })
-    const uploadedPdf = await uploadContractPdf(contract.id, contract.version, pdfBytes)
-
-    const { data: updatedContract, error: updateError } = await adminClient
-      .from('contracts')
-      .update({
-        file_path: uploadedPdf.publicUrl,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', contract.id)
-      .select('*')
-      .single()
-
-    if (updateError) return jsonResponse({ error: updateError.message }, 400)
+    const updatedContract = await prepareReservationContract(reservation, { regenerate: true, terms: contractTermsJson })
 
     const viewLink = await ensureSecureLink({
       reservationId: reservation.id,
@@ -121,7 +54,7 @@ serve(async (req) => {
       contract: updatedContract,
       viewUrl: `${appUrl}/contrato/${viewLink.token}`,
       signUrl: `${appUrl}/contrato/${signLink.token}`,
-      previewUrl: uploadedPdf.publicUrl,
+      previewUrl: `${appUrl}/contrato/${viewLink.token}`,
     })
   } catch (error) {
     return jsonResponse({ error: error instanceof Error ? error.message : 'Erro interno.' }, 500)

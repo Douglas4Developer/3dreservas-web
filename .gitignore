@@ -33,4 +33,6 @@ supabase/.history
 supabase/*.env
 supabase/*.local
 
+backups
+
 build

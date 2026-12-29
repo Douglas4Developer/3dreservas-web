@@ -129,7 +129,14 @@ export interface ContractTermsJson {
   custom_clauses?: ContractClause[]
 }
 
+export interface SigningNotice {
+  version: string
+  title: string
+  paragraphs: string[]
+}
+
 export interface Contract {
+  signing_notice?: SigningNotice | null
   id: string
   reservation_id: string
   version: number
@@ -313,9 +320,10 @@ export interface CreatePaymentOrderInput {
 
 export interface CreateSignatureInput {
   token: string
-  signer_name: string
-  signer_document?: string
-  signature_data_url?: string
+  contractId: string
+  document_hash: string
+  notice_version: string
+  signature_data_url: string
 }
 
 export interface UpsertSpaceMediaInput {

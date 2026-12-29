@@ -1,5 +1,6 @@
+import { DEFAULT_CONTRACT_CLAUSES, DEFAULT_CONTRACT_INTRO } from './contract-clauses.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.56.0'
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'https://esm.sh/pdf-lib@1.17.1'
+import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'https://esm.sh/pdf-lib@1.17.1'
 
 export const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -35,6 +36,7 @@ interface ContractPdfReservation {
   cleaning_fee?: number | null
   image_use_authorized?: boolean | null
   venue_address_snapshot?: string | null
+  guests_expected?: number | null
   capacity_snapshot?: number | null
   notes?: string | null
 }
@@ -55,6 +57,8 @@ interface ContractPdfTermsJson {
 interface ContractPdfContract {
   id?: string
   version?: number | null
+  signing_notice?: { version: string } | null
+  template_key?: string | null
   html_content?: string | null
   lessor_name?: string | null
   lessor_document?: string | null
@@ -104,6 +108,10 @@ export async function requireAuthenticatedUser(req: Request) {
     return { error: jsonResponse({ error: 'Usuário não autenticado.' }, 401), user: null }
   }
 
+  const { data: permitted, error: permissionError } = await authClient.rpc('is_contract_staff')
+  if (permissionError || !permitted) {
+    return { error: jsonResponse({ error: 'Conta sem autorização para administrar as locações.' }, 403), user: null }
+  }
   return { error: null, user: data.user }
 }
 
@@ -162,6 +170,10 @@ function stripHtml(html?: string | null) {
     .replace(/<\/li>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/[ \t]{2,}/g, ' ')
@@ -206,15 +218,16 @@ export function buildContractHtml(reservation: ContractPdfReservation, contract?
   const forumCity = contract?.forum_city ?? 'Goiânia – GO'
   const terms = contract?.contract_terms_json ?? null
   const title = terms?.contract_title?.trim() || 'CONTRATO DE LOCAÇÃO DE ESPAÇO PARA EVENTOS – 3DEventos'
-  const introText = terms?.intro_text?.trim() || 'Contrato gerado automaticamente pelo 3DReservas com base no modelo operacional do 3Deventos.'
+  const introText = terms?.intro_text?.trim() || DEFAULT_CONTRACT_INTRO
   const logoUrl = terms?.logo_url?.trim() || ''
-  const showDefaultClauses = terms?.show_default_clauses !== false
-  const customClauses = normalizeCustomClauses(terms)
+  const showDefaultClauses = terms?.show_default_clauses === true
+  const savedClauses = normalizeCustomClauses(terms)
+  const customClauses = savedClauses.length || showDefaultClauses ? savedClauses : DEFAULT_CONTRACT_CLAUSES
 
   const defaultClauses = showDefaultClauses
     ? `
       <h2 style="margin-top: 24px;">1. Objeto</h2>
-      <p>O presente contrato tem por objeto a locação do espaço físico 3Deventos, localizado em ${reservation.venue_address_snapshot ?? 'Rua RB 10 QD 7 LT 10, Jardim Bonanza, Goiânia – GO'}, para realização de evento de natureza ${reservation.event_type ?? 'evento privado'}.</p>
+      <p>O presente contrato tem por objeto a locação do espaço físico 3Deventos, localizado em ${escapeHtml(reservation.venue_address_snapshot ?? 'Rua RB 10 QD 7 LT 10, Jardim Bonanza, Goiânia – GO')}, para realização de evento de natureza ${escapeHtml(reservation.event_type ?? 'evento privado')}.</p>
 
       <h2 style="margin-top: 24px;">2. Prazo da locação</h2>
       <p>A locação compreenderá o período de <strong>${formatDateRangeText(reservation.event_date, reservation.end_date)}</strong>, totalizando <strong>${daysCount} ${daysCount === 1 ? 'dia' : 'dias'}</strong>, com início diário às <strong>${reservation.period_start ?? '09:00'}</strong> e término às <strong>${reservation.period_end ?? '23:00'}</strong>.</p>
@@ -246,10 +259,10 @@ export function buildContractHtml(reservation: ContractPdfReservation, contract?
 
       <h2 style="margin-top: 24px;">6. Disposições gerais</h2>
       <p>${imageClause}</p>
-      <p>Fica eleito o foro da comarca de ${forumCity} para dirimir quaisquer dúvidas oriundas deste contrato.</p>
+      <p>Fica eleito o foro da comarca de ${escapeHtml(forumCity)} para dirimir quaisquer dúvidas oriundas deste contrato.</p>
 
       <h2 style="margin-top: 24px;">7. Observações adicionais</h2>
-      <p>${reservation.notes ?? 'Sem observações adicionais.'}</p>
+      <p>${escapeHtml(reservation.notes ?? 'Sem observações adicionais.')}</p>
     `
     : ''
 
@@ -268,6 +281,14 @@ export function buildContractHtml(reservation: ContractPdfReservation, contract?
 
     <p><strong>LOCADOR:</strong> ${escapeHtml(lessorName)}, CPF/CNPJ nº ${escapeHtml(lessorDocument)}, residente em ${escapeHtml(lessorAddress)}.</p>
     <p><strong>LOCATÁRIO:</strong> ${escapeHtml(reservation.customer_name)}, CPF nº ${escapeHtml(reservation.customer_document ?? 'não informado')}, residente em ${escapeHtml(reservation.customer_address ?? 'endereço não informado')}, telefone ${escapeHtml(reservation.customer_phone)}, e-mail ${escapeHtml(reservation.customer_email ?? 'não informado')}.</p>
+
+    <h2>Resumo da reserva</h2>
+    <p>Local do evento: ${escapeHtml(reservation.venue_address_snapshot ?? 'Rua RB 10 QD 7 LT 10, Jardim Bonanza, Goiânia – GO')}.
+      Evento: ${escapeHtml(reservation.event_type ?? 'evento privado')}. Convidados: ${reservation.guests_expected ?? 'não informado'}.</p>
+    <p>Período: ${formatDateRangeText(reservation.event_date, reservation.end_date)}, das ${escapeHtml(reservation.period_start ?? '09:00')}
+      às ${escapeHtml(reservation.period_end ?? '23:00')}. Diárias: ${daysCount} a ${formatCurrency(dailyRate)}.</p>
+    <p>Valor total: ${formatCurrency(totalAmount)}. Entrada: ${formatCurrency(entryAmount)}.
+      Saldo: ${formatCurrency(remainingAmount)}. Taxa de limpeza, quando aplicável: ${formatCurrency(cleaningFee)}.</p>
 
     ${defaultClauses}
     ${customClausesHtml}
@@ -304,7 +325,7 @@ export function buildAddendumHtml(params: {
     <h1 style="font-size: 28px; margin-bottom: 8px;">TERMO ADITIVO DE LOCAÇÃO – 3DEventos</h1>
     <p>Documento gerado automaticamente pelo 3DReservas para formalizar a prorrogação da reserva.</p>
 
-    <p><strong>LOCATÁRIO:</strong> ${params.reservation.customer_name}, telefone ${params.reservation.customer_phone}, CPF nº ${params.reservation.customer_document ?? 'não informado'}.</p>
+    <p><strong>LOCATÁRIO:</strong> ${escapeHtml(params.reservation.customer_name)}, telefone ${escapeHtml(params.reservation.customer_phone)}, CPF nº ${escapeHtml(params.reservation.customer_document ?? 'não informado')}.</p>
     <p><strong>Período original:</strong> ${formatDateRangeText(params.reservation.event_date, params.previousEndDate)}</p>
     <p><strong>Novo período:</strong> ${formatDateRangeText(params.reservation.event_date, params.newEndDate)}</p>
 
@@ -322,7 +343,7 @@ export function buildAddendumHtml(params: {
     <p>Permanecem válidas as demais cláusulas do contrato original que não conflitem com este aditivo.</p>
 
     <h2 style="margin-top: 24px;">4. Observações</h2>
-    <p>${params.notes ?? 'Sem observações adicionais.'}</p>
+    <p>${escapeHtml(params.notes ?? 'Sem observações adicionais.')}</p>
 
     <div style="margin-top: 48px; display: grid; gap: 32px; grid-template-columns: 1fr 1fr;">
       <div>
@@ -333,7 +354,7 @@ export function buildAddendumHtml(params: {
       <div>
         <p><strong>LOCATÁRIO</strong></p>
         <p>___________________________________</p>
-        <p>${params.reservation.customer_name}</p>
+        <p>${escapeHtml(params.reservation.customer_name)}</p>
       </div>
     </div>
     <p style="margin-top: 40px; color: #6b7280;">Gerado em ${new Date().toLocaleString('pt-BR')}</p>
@@ -342,6 +363,9 @@ export function buildAddendumHtml(params: {
 }
 
 function buildContractSections(reservation: ContractPdfReservation, contract: ContractPdfContract) {
+  if (contract.signing_notice && contract.html_content) {
+    return [{ title: 'Texto do documento', body: stripHtml(contract.html_content) }]
+  }
   const totalAmount = Number(reservation.total_amount ?? 0)
   const entryAmount = Number(reservation.entry_amount ?? 0)
   const remainingAmount = Number(reservation.remaining_amount ?? totalAmount - entryAmount)
@@ -430,21 +454,6 @@ function splitText(font: PDFFont, text: string, size: number, maxWidth: number) 
   return lines
 }
 
-function drawWrappedParagraph(page: PDFPage, font: PDFFont, text: string, size: number, x: number, y: number, maxWidth: number, lineHeight: number) {
-  const lines = splitText(font, text, size, maxWidth)
-  for (const line of lines) {
-    page.drawText(line, {
-      x,
-      y,
-      size,
-      font,
-      color: rgb(0.15, 0.23, 0.35),
-    })
-    y -= lineHeight
-  }
-  return y
-}
-
 function resolveSignatureDataUrl(signature: ContractPdfSignature) {
   const value = signature.evidence_json?.signature_data_url
   return typeof value === 'string' && value.startsWith('data:image') ? value : null
@@ -475,7 +484,15 @@ export async function generateContractPdfBytes(params: {
     y = pageSize[1] - margin
   }
 
-  page.drawText('CONTRATO DE LOCAÇÃO DE ESPAÇO - 3DEventos', {
+  function paragraph(text: string, size: number, lineHeight: number) {
+    for (const line of splitText(fontRegular, text, size, usableWidth)) {
+      ensureSpace(lineHeight)
+      page.drawText(line, { x: margin, y, size, font: fontRegular, color: rgb(0.15, 0.23, 0.35) })
+      y -= lineHeight
+    }
+  }
+
+  page.drawText(params.contract.template_key === 'reservation_addendum_v1' ? 'TERMO ADITIVO - 3DEventos' : 'CONTRATO DE LOCAÇÃO DE ESPAÇO - 3DEventos', {
     x: margin,
     y,
     size: 16,
@@ -484,7 +501,7 @@ export async function generateContractPdfBytes(params: {
   })
   y -= 26
 
-  const metaLine = `Contrato #${params.contract.id.slice(0, 8)} • versão ${params.contract.version ?? 1} • status ${params.contract.status ?? 'liberado_assinatura'}`
+  const metaLine = `Contrato #${(params.contract.id ?? '').slice(0, 8)} • versão ${params.contract.version ?? 1} • status ${params.contract.status ?? 'liberado_assinatura'}`
   page.drawText(metaLine, {
     x: margin,
     y,
@@ -504,7 +521,10 @@ export async function generateContractPdfBytes(params: {
       color: rgb(0.11, 0.18, 0.31),
     })
     y -= 18
-    y = drawWrappedParagraph(page, fontRegular, section.body, 10, margin, y, usableWidth, 14)
+    for (const part of section.body.split(/\n+/).filter((line) => line.trim())) {
+      paragraph(part.trim(), 10, 14)
+      y -= 3
+    }
     y -= 12
   }
 
@@ -546,7 +566,7 @@ export async function generateContractPdfBytes(params: {
     ]
 
     for (const line of audit) {
-      y = drawWrappedParagraph(page, fontRegular, line, 9, margin, y, usableWidth, 12)
+      paragraph(line, 9, 12)
     }
 
     const signatureDataUrl = resolveSignatureDataUrl(signature)
@@ -554,7 +574,8 @@ export async function generateContractPdfBytes(params: {
       try {
         const bytes = Uint8Array.from(atob(normalizeBase64(signatureDataUrl)), (char) => char.charCodeAt(0))
         const image = await pdf.embedPng(bytes)
-        const scaled = image.scale(0.35)
+        const scaled = image.scaleToFit(usableWidth - 16, 100)
+        ensureSpace(scaled.height + 30)
         y -= 10
         page.drawRectangle({
           x: margin,
@@ -600,8 +621,8 @@ export async function generateContractPdfBytes(params: {
   return await pdf.save()
 }
 
-export async function uploadContractPdf(contractId: string, version: number | null | undefined, pdfBytes: Uint8Array) {
-  const filePath = `${contractId}/contrato-v${version ?? 1}.pdf`
+export async function uploadContractPdf(contractId: string, version: number | null | undefined, pdfBytes: Uint8Array, stage?: 'locatario' | 'assinado', hash?: string) {
+  const filePath = `${contractId}/contrato-v${version ?? 1}${hash ? '-' + hash : ''}${stage ? '-' + stage : ''}.pdf`
   const { error } = await adminClient.storage.from('contracts').upload(filePath, pdfBytes, {
     contentType: 'application/pdf',
     upsert: true,
@@ -609,11 +630,51 @@ export async function uploadContractPdf(contractId: string, version: number | nu
 
   if (error) throw error
 
-  const { data } = adminClient.storage.from('contracts').getPublicUrl(filePath)
-  return {
-    filePath,
-    publicUrl: data.publicUrl,
+  return { filePath }
+}
+
+export async function prepareReservationContract(
+  reservation: ContractPdfReservation & { id: string; status: string },
+  options: { regenerate?: boolean; terms?: ContractPdfTermsJson } = {},
+) {
+  const { data: existing, error: readError } = await adminClient.from('contracts').select('*')
+    .eq('reservation_id', reservation.id).order('version', { ascending: false })
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle()
+  if (readError) throw readError
+
+  if (existing) {
+    const { count, error } = await adminClient.from('signatures').select('id', { head: true, count: 'exact' }).eq('contract_id', existing.id)
+    if (error) throw error
+    if (count || existing.signed_at || existing.status === 'assinado' || existing.template_key === 'reservation_addendum_v1') {
+      if (options.regenerate) throw new Error('Contrato assinado ou aditivo. Para alterar a locação, emita um novo aditivo.')
+      return existing
+    }
   }
+  let contract = existing
+  // Um novo aviso de pagamento não invalida uma conferência nem substitui uma versão já liberada.
+  if (options.regenerate || !existing?.signing_notice || existing.status !== 'liberado_assinatura') {
+    const savedTerms = existing?.contract_terms_json
+    const terms = savedTerms && Object.keys(savedTerms).length ? savedTerms : options.terms ?? {}
+    const now = new Date().toISOString()
+    const released = reservation.status === 'reservado'
+    const fields = {
+      status: released ? 'liberado_assinatura' : 'rascunho', html_content: buildContractHtml(reservation, { ...existing, contract_terms_json: terms }),
+      contract_terms_json: terms, generated_at: now, released_at: released ? now : null, template_key: 'default_v1', updated_at: now,
+    }
+    // O gatilho adiciona a cláusula e calcula o hash da versão que será lida pelo cliente.
+    const mutation = existing ? adminClient.from('contracts').update(fields).eq('id', existing.id)
+      : adminClient.from('contracts').insert({ ...fields, reservation_id: reservation.id, version: 1 })
+    const { data, error } = await mutation.select('*').single()
+    if (error || !data) throw new Error(error?.message ?? 'Falha ao gerar contrato.')
+    contract = data
+  }
+  if (contract.file_path) return contract
+  const bytes = await generateContractPdfBytes({ contract, reservation, signatures: [] })
+  const { filePath } = await uploadContractPdf(contract.id, contract.version, bytes, undefined, contract.document_hash)
+  const { data, error } = await adminClient.from('contracts').update({ file_path: filePath, updated_at: new Date().toISOString() })
+    .eq('id', contract.id).eq('document_hash', contract.document_hash).select('*').single()
+  if (error || !data) throw new Error(error?.message ?? 'A versão do contrato mudou. Atualize a página.')
+  return data
 }
 
 export async function ensureSecureLink(params: {
@@ -621,16 +682,18 @@ export async function ensureSecureLink(params: {
   type: 'proposal' | 'contract_view' | 'contract_sign' | 'status' | 'payment'
   expiresAt: string
 }) {
-  const { data: existing } = await adminClient
-    .from('secure_links')
-    .select('*')
-    .eq('reservation_id', params.reservationId)
-    .eq('type', params.type)
-    .is('revoked_at', null)
-    .gt('expires_at', new Date().toISOString())
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+  let query = adminClient.from('secure_links').select('*')
+    .eq('reservation_id', params.reservationId).eq('type', params.type)
+    .is('revoked_at', null).gt('expires_at', new Date().toISOString())
+  if (params.type === 'contract_sign') {
+    const { data: current, error } = await adminClient.from('contracts').select('id')
+      .eq('reservation_id', params.reservationId).order('version', { ascending: false })
+      .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).single()
+    if (error || !current) throw new Error('Gere o contrato antes de obter o link de assinatura.')
+    query = query.eq('signing_contract_id', current.id).is('used_at', null)
+  }
+  const { data: existing, error: lookupError } = await query.order('created_at', { ascending: false }).limit(1).maybeSingle()
+  if (lookupError) throw lookupError
 
   if (existing) return existing
 

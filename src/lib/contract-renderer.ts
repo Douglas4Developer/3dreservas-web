@@ -59,9 +59,34 @@ function renderClause(clause: ContractClause, index: number) {
   `
 }
 
+// A versão revisada usa o HTML gravado e incluído no hash. Reconstrói somente marcação de texto
+// para que estilos, mídias externas e atributos do modelo não sejam executados no link público.
+function renderStoredContract(html: string) {
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const allowed = new Set(['article', 'section', 'header', 'footer', 'h1', 'h2', 'h3', 'p', 'div',
+    'ul', 'ol', 'li', 'strong', 'b', 'em', 'i', 'span', 'small', 'br', 'table', 'thead', 'tbody', 'tr', 'td', 'th'])
+  function render(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.textContent ?? '')
+    if (node.nodeType !== Node.ELEMENT_NODE) return ''
+    const tag = (node as Element).tagName.toLowerCase()
+    if (!allowed.has(tag)) return ''
+    if (tag === 'br') return '<br />'
+    const tagClass = tag === 'article' ? ' class="contract-document contract-document--readable"'
+      : tag === 'p' ? ' class="contract-document__paragraph"' : ''
+    return '<' + tag + tagClass + '>' + Array.from(node.childNodes, render).join('') + '</' + tag + '>'
+  }
+  return Array.from(template.content.childNodes, render).join('')
+}
+
 export function buildContractPlainText(lookup: ReservationLookup) {
   const reservation = lookup.reservation
   const contract = lookup.contract
+  if (contract?.signing_notice && contract.html_content) {
+    const template = document.createElement('template')
+    template.innerHTML = renderStoredContract(contract.html_content).replace(/<\/(?:h[1-3]|p|li)>/gi, '$&\n')
+    return (template.content.textContent ?? '').trim()
+  }
   const defaultTerms = cloneDefaultContractTerms()
   const terms = contract?.contract_terms_json ?? defaultTerms
   const clauses = terms.custom_clauses?.length ? terms.custom_clauses : defaultTerms.custom_clauses ?? []
@@ -93,6 +118,7 @@ export function buildContractPlainText(lookup: ReservationLookup) {
 export function buildContractPreviewHtml(lookup: ReservationLookup) {
   const reservation = lookup.reservation
   const contract = lookup.contract
+  if (contract?.signing_notice && contract.html_content) return renderStoredContract(contract.html_content)
   const defaultTerms = cloneDefaultContractTerms()
   const terms = contract?.contract_terms_json ?? defaultTerms
   const clauses = terms.custom_clauses?.length ? terms.custom_clauses : defaultTerms.custom_clauses ?? []

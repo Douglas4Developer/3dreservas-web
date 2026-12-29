@@ -1,4 +1,7 @@
+import { ContractPdfButton } from '../../components/contracts/ContractPdfButton'
 import { useEffect, useMemo, useState } from 'react'
+import { IdentityReviewPanel } from '../../components/contracts/IdentityReviewPanel'
+import { isSupabaseConfigured } from '../../lib/supabase'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatDate, formatDateTime } from '../../lib/format'
@@ -40,6 +43,7 @@ function normalizeContractTerms(contract?: Contract | null) {
 }
 
 export default function ContractsPage() {
+  const [reviewFor, setReviewFor] = useState<string | null>(null)
   const [contracts, setContracts] = useState<Contract[]>([])
   const [reservations, setReservations] = useState<Reservation[]>([])
   const [signaturesMap, setSignaturesMap] = useState<Record<string, Signature[]>>({})
@@ -120,12 +124,12 @@ export default function ContractsPage() {
     setSuccess(null)
 
     try {
-      await registerAdminSignature({
+      const result = await registerAdminSignature({
         contractId,
         signer_name: defaultLessorSignature.signer_name,
         signature_data_url: defaultLessorSignature.signature_data_url,
       })
-      setSuccess('Rubrica do locador registrada com sucesso.')
+      setSuccess(('warning' in result && result.warning) || 'Rubrica do locador registrada e PDF atualizado.')
       await loadData()
     } catch (serviceError) {
       setError(serviceError instanceof Error ? serviceError.message : 'Erro ao assinar contrato.')
@@ -260,6 +264,8 @@ export default function ContractsPage() {
       {error ? <div className="alert alert-error">{error}</div> : null}
       {success ? <div className="alert alert-success">{success}</div> : null}
 
+      {isSupabaseConfigured && <IdentityReviewPanel selected={reviewFor} onClose={() => setReviewFor(null)} />}
+
       <div className="dashboard-grid dashboard-airbnb-grid dashboard-airbnb-grid--two-columns">
         <article className="card form-card">
           <h3>Modelador do contrato</h3>
@@ -363,7 +369,7 @@ export default function ContractsPage() {
               </div>
 
               <div className="table-actions">
-                <button className="button" type="button" onClick={() => void handleSaveTemplate()} disabled={savingTemplate}>
+                <button className="button" type="button" onClick={() => void handleSaveTemplate()} disabled={savingTemplate || Boolean(signaturesMap[selectedContract.id]?.length) || selectedContract.status === 'assinado'}>
                   {savingTemplate ? 'Salvando...' : 'Salvar modelo e regenerar'}
                 </button>
               </div>
@@ -424,25 +430,30 @@ export default function ContractsPage() {
                             className="button button-secondary"
                             type="button"
                             onClick={() => void handleGenerateContract(contract.reservation_id)}
-                            disabled={generatingFor === contract.reservation_id}
+                            disabled={generatingFor === contract.reservation_id || signatures.length > 0 || contract.status === 'assinado' || contract.template_key === 'reservation_addendum_v1'}
                           >
                             {generatingFor === contract.reservation_id ? 'Gerando...' : 'Regenerar'}
                           </button>
-                          {hasClientSignature && !hasAdminSignature ? (
+                           {isSupabaseConfigured && contract.signing_notice && (
+                            <button className="button button-secondary" type="button" onClick={() => setReviewFor(contract.id)}>
+                              Conferência do locatário
+                            </button>
+                          )}
+                          {hasClientSignature && (!hasAdminSignature || !contract.final_file_path) ? (
                             <button
                               className="button button-secondary"
                               type="button"
                               onClick={() => void handleAdminSignature(contract.id)}
                               disabled={signingFor === contract.id}
                             >
-                              {signingFor === contract.id ? 'Assinando...' : 'Assinar locador'}
+                              {signingFor === contract.id ? 'Processando...' : hasAdminSignature ? 'Atualizar PDF final' : 'Assinar locador'}
                             </button>
                           ) : null}
                           <button className="button button-secondary" type="button" onClick={() => void handleCopyContractLink(contract.reservation_id)}>
-                            Copiar contrato
+                            Copiar consulta do contrato
                           </button>
                           <button className="button button-secondary" type="button" onClick={() => void handleCopySignLink(contract.reservation_id)}>
-                            Copiar assinatura
+                            Copiar link de assinatura
                           </button>
                           <button className="button button-secondary" type="button" onClick={() => void handleShareContract(contract.reservation_id)}>
                             Enviar no WhatsApp
@@ -453,9 +464,7 @@ export default function ContractsPage() {
                             </a>
                           ) : null}
                           {contract.final_file_path || contract.file_path ? (
-                            <a className="button button-secondary" href={contract.final_file_path ?? contract.file_path ?? '#'} target="_blank" rel="noreferrer">
-                              PDF antigo
-                            </a>
+                            <ContractPdfButton contractId={contract.id} />
                           ) : (
                             <span className="table-helper">Sem arquivo</span>
                           )}

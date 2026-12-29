@@ -1,72 +1,37 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { ContractPdfButton } from '../../components/contracts/ContractPdfButton'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ClientSigning } from '../../components/contracts/ClientSigning'
+import { isSupabaseConfigured } from '../../lib/supabase'
 import { useParams } from 'react-router-dom'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { buildContractPreviewHtml } from '../../lib/contract-renderer'
 import { formatCurrency, formatDateRange, formatDateTime } from '../../lib/format'
 import { fetchReservationLookupByToken } from '../../services/reservations.service'
-import { defaultLessorSignature, registerPublicSignature } from '../../services/signatures.service'
+import { defaultLessorSignature } from '../../services/signatures.service'
 import type { ReservationLookup } from '../../types/database'
 
 export default function ContractPage() {
   const { token = '' } = useParams()
+  return <ContractView key={token} token={token} />
+}
+
+function ContractView({ token }: { token: string }) {
   const [lookup, setLookup] = useState<ReservationLookup | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [hasDrawn, setHasDrawn] = useState(false)
-  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null)
-  const [form, setForm] = useState({ signer_name: '', signer_document: '' })
-  const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const wrapperRef = useRef<HTMLDivElement | null>(null)
-  const isDrawingRef = useRef(false)
-  const lastPointRef = useRef<{ x: number; y: number } | null>(null)
-
-  async function loadLookup() {
-    try {
-      const data = await fetchReservationLookupByToken(token)
-      setLookup(data)
-      if (!data) setError('Contrato não encontrado.')
-    } catch (serviceError) {
-      setError(serviceError instanceof Error ? serviceError.message : 'Erro ao carregar contrato.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    void loadLookup()
+  const loadLookup = useCallback(async () => {
+    const data = await fetchReservationLookupByToken(token)
+    if (!data) throw new Error('Contrato não encontrado ou link expirado.')
+    return data
   }, [token])
 
-  function setupCanvas() {
-    const canvas = canvasRef.current
-    const wrapper = wrapperRef.current
-    if (!canvas || !wrapper) return
-
-    const rect = wrapper.getBoundingClientRect()
-    const ratio = Math.max(window.devicePixelRatio || 1, 1)
-    canvas.width = Math.max(Math.floor(rect.width * ratio), 1)
-    canvas.height = Math.max(Math.floor(220 * ratio), 1)
-    canvas.style.width = `${rect.width}px`
-    canvas.style.height = '220px'
-
-    const context = canvas.getContext('2d')
-    if (!context) return
-    context.setTransform(ratio, 0, 0, ratio, 0, 0)
-    context.clearRect(0, 0, rect.width, 220)
-    context.lineCap = 'round'
-    context.lineJoin = 'round'
-    context.lineWidth = 2.2
-    context.strokeStyle = '#0f172a'
-  }
-
   useEffect(() => {
-    if (loading) return
-    setupCanvas()
-    const onResize = () => setupCanvas()
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [loading])
+    let active = true
+    loadLookup().then((data) => { if (active) setLookup(data) })
+      .catch((e) => { if (active) setError(e.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [loadLookup])
 
   const clientSignature = useMemo(
     () => lookup?.signatures.find((item) => item.signer_role === 'client') ?? null,
@@ -74,103 +39,6 @@ export default function ContractPage() {
   )
 
   const contractPreviewHtml = useMemo(() => (lookup ? buildContractPreviewHtml(lookup) : ''), [lookup])
-
-  function getPoint(event: ReactPointerEvent<HTMLCanvasElement>) {
-    const canvas = canvasRef.current
-    if (!canvas) return null
-    const rect = canvas.getBoundingClientRect()
-    return {
-      x: event.clientX - rect.left,
-      y: event.clientY - rect.top,
-    }
-  }
-
-  function persistCanvasPreview() {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    setSignatureDataUrl(canvas.toDataURL('image/png'))
-  }
-
-  function handlePointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    const canvas = canvasRef.current
-    const context = canvas?.getContext('2d')
-    const point = getPoint(event)
-    if (!canvas || !context || !point) return
-
-    event.preventDefault()
-    isDrawingRef.current = true
-    lastPointRef.current = point
-    canvas.setPointerCapture(event.pointerId)
-    context.beginPath()
-    context.moveTo(point.x, point.y)
-    context.lineTo(point.x + 0.01, point.y + 0.01)
-    context.stroke()
-    setHasDrawn(true)
-    persistCanvasPreview()
-  }
-
-  function handlePointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (!isDrawingRef.current) return
-    const canvas = canvasRef.current
-    const context = canvas?.getContext('2d')
-    const point = getPoint(event)
-    const lastPoint = lastPointRef.current
-    if (!canvas || !context || !point || !lastPoint) return
-
-    event.preventDefault()
-    context.beginPath()
-    context.moveTo(lastPoint.x, lastPoint.y)
-    context.lineTo(point.x, point.y)
-    context.stroke()
-    lastPointRef.current = point
-    setHasDrawn(true)
-  }
-
-  function handlePointerUp(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (!isDrawingRef.current) return
-    const canvas = canvasRef.current
-    event.preventDefault()
-    isDrawingRef.current = false
-    lastPointRef.current = null
-    if (canvas?.hasPointerCapture(event.pointerId)) {
-      canvas.releasePointerCapture(event.pointerId)
-    }
-    persistCanvasPreview()
-  }
-
-  function clearSignature() {
-    setupCanvas()
-    setHasDrawn(false)
-    setSignatureDataUrl(null)
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSubmitting(true)
-    setError(null)
-    setSuccess(null)
-
-    try {
-      if (!signatureDataUrl) {
-        throw new Error('Desenhe a assinatura antes de enviar o contrato.')
-      }
-
-      await registerPublicSignature({
-        token,
-        signer_name: form.signer_name,
-        signer_document: form.signer_document || undefined,
-        signature_data_url: signatureDataUrl,
-      })
-      setSuccess('Assinatura registrada com sucesso. O administrador poderá concluir o contrato na sequência.')
-      setForm({ signer_name: '', signer_document: '' })
-      clearSignature()
-      await loadLookup()
-    } catch (serviceError) {
-      setError(serviceError instanceof Error ? serviceError.message : 'Não foi possível registrar a assinatura.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
 
   if (loading) {
     return (
@@ -195,6 +63,9 @@ export default function ContractPage() {
           <div className="line-card contract-page-summary">
             <div>
               <h1>Contrato da reserva</h1>
+              {lookup.link_type === 'contract_sign' && !clientSignature && (
+                <a href="#assinatura" className="button button-secondary">Ir para identificação e assinatura</a>
+              )}
               <p>
                 Período: {formatDateRange(lookup.reservation.event_date, lookup.reservation.end_date)} • Total atualizado:{' '}
                 {formatCurrency(lookup.reservation.total_amount)}
@@ -208,10 +79,8 @@ export default function ContractPage() {
               <button className="button" type="button" onClick={() => window.print()}>
                 Salvar/baixar PDF legível
               </button>
-              {lookup.contract.file_path ? (
-                <a className="button button-secondary" href={lookup.contract.file_path} target="_blank" rel="noreferrer">
-                  Abrir PDF antigo
-                </a>
+              {(lookup.contract.final_file_path || lookup.contract.file_path) ? (
+                <ContractPdfButton contractId={lookup.contract.id} token={token} />
               ) : null}
             </div>
           ) : null}
@@ -240,7 +109,7 @@ export default function ContractPage() {
           ) : null}
         </article>
 
-        <aside className="card details-card contract-page-aside">
+        <aside id="assinatura" style={{ scrollMarginTop: 100 }} className="card details-card contract-page-aside">
           <h2>Assinaturas</h2>
           <div className="stack-list">
             {lookup.signatures.map((signature) => {
@@ -266,61 +135,15 @@ export default function ContractPage() {
           </div>
 
           {clientSignature ? (
-            <div className="alert alert-success">Assinatura do cliente já registrada.</div>
-          ) : (
-            <form className="form-grid" onSubmit={handleSubmit}>
-              <label>
-                Nome completo
-                <input
-                  value={form.signer_name}
-                  onChange={(event) => setForm((current) => ({ ...current, signer_name: event.target.value }))}
-                  required
-                />
-              </label>
-              <label>
-                CPF ou documento
-                <input
-                  value={form.signer_document}
-                  onChange={(event) => setForm((current) => ({ ...current, signer_document: event.target.value }))}
-                />
-              </label>
-
-              <div className="signature-card">
-                <div>
-                  <strong>Assinatura desenhada</strong>
-                  <p>Assine no quadro abaixo usando o dedo ou o mouse.</p>
-                </div>
-                <div ref={wrapperRef}>
-                  <canvas
-                    ref={canvasRef}
-                    className="signature-canvas"
-                    onPointerDown={handlePointerDown}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    onPointerLeave={handlePointerUp}
-                  />
-                </div>
-                <div className="contract-action-row">
-                  <button className="button button-secondary" type="button" onClick={clearSignature}>
-                    Limpar assinatura
-                  </button>
-                  <span className="table-helper">{hasDrawn ? 'Assinatura capturada.' : 'Ainda não assinou.'}</span>
-                </div>
-                {signatureDataUrl ? (
-                  <div className="signature-preview-card">
-                    <strong>Prévia</strong>
-                    <img className="signature-preview-image" src={signatureDataUrl} alt="Prévia da assinatura" />
-                  </div>
-                ) : null}
-              </div>
-
-              {error ? <div className="alert alert-error">{error}</div> : null}
-              {success ? <div className="alert alert-success">{success}</div> : null}
-              <button className="button" type="submit" disabled={submitting || !signatureDataUrl}>
-                {submitting ? 'Registrando...' : 'Assinar contrato'}
-              </button>
-            </form>
-          )}
+            <div className="alert alert-success">Assinatura do locatário já registrada.</div>
+          ) : !isSupabaseConfigured ? <p>Demonstração. O envio de documentos exige o ambiente de reservas.</p>
+            : lookup.link_type !== 'contract_sign' ? <p>Este link é somente para consulta. Para enviar os documentos, abra o link indicado como “Assinatura” ou “Assine” na mensagem do 3DEventos. Se não recebeu, solicite o link de assinatura.</p>
+            : lookup.contract?.status !== 'liberado_assinatura' || lookup.reservation.status === 'cancelado' ? <p>A assinatura ainda não está liberada para esta reserva.</p>
+            : !lookup.contract.signing_notice || !lookup.contract.document_hash ? <p>Solicite ao espaço a geração do contrato atualizado.</p>
+            : <ClientSigning key={[token, lookup.contract.id, lookup.contract.document_hash].join('/')}
+                token={token} contractId={lookup.contract.id} hash={lookup.contract.document_hash}
+                customer={lookup.reservation.customer_name} notice={lookup.contract.signing_notice}
+                onSigned={() => { void loadLookup().then(setLookup).catch(() => {}) }} />}
         </aside>
       </div>
     </section>

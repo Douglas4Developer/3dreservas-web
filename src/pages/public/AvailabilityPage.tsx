@@ -183,7 +183,7 @@ export default function AvailabilityPage() {
           <aside className="card form-card availability-interest-card public-bento-card public-bento-card--glass">
             <div className="stack-list">
               <h2>Pedir atendimento</h2>
-              <p>Preencha seus dados para receber retorno sobre a data, condições e próximos passos da reserva.</p>
+              <p>Preencha seus dados para consultar a data. Para assinar a locação, o titular precisa ter 18 anos completos e apresentar um documento com foto no link de assinatura.</p>
             </div>
 
             <div className="selected-date-box" aria-live="polite">

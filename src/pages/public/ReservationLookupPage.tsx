@@ -1,3 +1,4 @@
+import { ContractPdfButton } from '../../components/contracts/ContractPdfButton'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { StatusBadge } from '../../components/ui/StatusBadge'
@@ -243,10 +244,8 @@ export default function ReservationLookupPage() {
               <a className="button button-secondary" href={`/contrato/${token}`}>
                 Visualizar contrato formatado
               </a>
-              {lookup.contract.file_path ? (
-                <a className="button button-secondary" href={lookup.contract.file_path} target="_blank" rel="noreferrer">
-                  Abrir PDF antigo
-                </a>
+              {(lookup.contract.final_file_path || lookup.contract.file_path) ? (
+                <ContractPdfButton contractId={lookup.contract.id} token={token} />
               ) : null}
             </div>
           ) : (

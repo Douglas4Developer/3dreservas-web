@@ -383,12 +383,13 @@ export default function ReservationsPage() {
     }
   }
 
-  async function handleCopyContractLink(reservationId: string) {
+  async function handleCopyContractLink(reservationId: string, signing = false) {
     try {
       const links = await getReservationLinks(reservationId)
-      if (!links.contractViewUrl) throw new Error('Gere o contrato antes de copiar esse link.')
-      await navigator.clipboard.writeText(links.contractViewUrl)
-      setSuccess('Link do contrato copiado.')
+      const link = signing ? links.contractSignUrl : links.contractViewUrl
+      if (!link) throw new Error('Gere o contrato antes de copiar esse link.')
+      await navigator.clipboard.writeText(link)
+      setSuccess(signing ? 'Link de identificação e assinatura copiado.' : 'Link de consulta copiado.')
     } catch (serviceError) {
       setError(serviceError instanceof Error ? serviceError.message : 'Erro ao copiar link do contrato.')
     }
@@ -854,7 +855,10 @@ export default function ReservationsPage() {
                                   Enviar reserva
                                 </button>
                                 <button className="button button-secondary" type="button" onClick={() => void handleCopyContractLink(reservation.id)}>
-                                  Copiar contrato
+                                  Copiar consulta do contrato
+                                </button>
+                                <button className="button button-secondary" type="button" onClick={() => void handleCopyContractLink(reservation.id, true)}>
+                                  Copiar link de assinatura
                                 </button>
                                 <button className="button button-secondary" type="button" onClick={() => void handleShareContractLink(reservation.id)}>
                                   Enviar contrato

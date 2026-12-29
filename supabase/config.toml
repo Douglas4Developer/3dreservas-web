@@ -29,3 +29,6 @@ verify_jwt = false
 
 [functions.register-signature]
 verify_jwt = false
+
+[functions.get-contract-pdf]
+verify_jwt = false

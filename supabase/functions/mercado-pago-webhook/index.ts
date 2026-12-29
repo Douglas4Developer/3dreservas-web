@@ -2,14 +2,12 @@ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts'
 import {
   adminClient,
   appUrl,
-  buildContractHtml,
+  prepareReservationContract,
   corsHeaders,
   ensureSecureLink,
-  generateContractPdfBytes,
   jsonResponse,
   mercadoPagoToken,
   queueOrSendWhatsapp,
-  uploadContractPdf,
 } from '../_shared/index.ts'
 
 type MercadoPagoPayment = {
@@ -59,7 +57,7 @@ function paymentMethodLabel(paymentMethodType?: string | null) {
   return 'Pagamento online'
 }
 
-async function throwIfError<T extends { error?: { message?: string } | null }>(promise: Promise<T>) {
+async function throwIfError<T extends { error?: { message?: string } | null }>(promise: PromiseLike<T>) {
   const result = await promise
   if (result.error) {
     throw new Error(result.error.message ?? 'Erro no banco de dados.')
@@ -122,84 +120,7 @@ async function upsertReservationContract(reservationId: string, paymentMethodTyp
     return null
   }
 
-  const { data: existingContracts, error: contractFetchError } = await adminClient
-    .from('contracts')
-    .select('*')
-    .eq('reservation_id', reservationId)
-    .order('version', { ascending: false })
-    .order('created_at', { ascending: false })
-    .limit(1)
-
-  if (contractFetchError) {
-    throw new Error(contractFetchError.message)
-  }
-
-  const existingContract = existingContracts?.[0] ?? null
-  const html = buildContractHtml(reservation, existingContract)
-  const documentHash = await crypto.subtle
-    .digest('SHA-256', new TextEncoder().encode(html))
-    .then((buffer) =>
-      Array.from(new Uint8Array(buffer))
-        .map((byte) => byte.toString(16).padStart(2, '0'))
-        .join(''),
-    )
-
-  let contract
-
-  if (existingContract) {
-    const { data, error } = await adminClient
-      .from('contracts')
-      .update({
-        status: 'liberado_assinatura',
-        html_content: html,
-        generated_at: new Date().toISOString(),
-        released_at: new Date().toISOString(),
-        document_hash: documentHash,
-        template_key: 'default_v1',
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', existingContract.id)
-      .select('*')
-      .single()
-
-    if (error) throw new Error(error.message)
-    contract = data
-  } else {
-    const { data, error } = await adminClient
-      .from('contracts')
-      .insert({
-        reservation_id: reservationId,
-        version: 1,
-        status: 'liberado_assinatura',
-        html_content: html,
-        generated_at: new Date().toISOString(),
-        released_at: new Date().toISOString(),
-        document_hash: documentHash,
-        template_key: 'default_v1',
-      })
-      .select('*')
-      .single()
-
-    if (error) throw new Error(error.message)
-    contract = data
-  }
-
-  const pdfBytes = await generateContractPdfBytes({
-    contract,
-    reservation,
-    signatures: [],
-  })
-  const uploadedPdf = await uploadContractPdf(contract.id, contract.version, pdfBytes)
-
-  await throwIfError(
-    adminClient
-      .from('contracts')
-      .update({
-        file_path: uploadedPdf.publicUrl,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', contract.id),
-  )
+  await prepareReservationContract(reservation)
 
   const contractViewLink = await ensureSecureLink({
     reservationId,

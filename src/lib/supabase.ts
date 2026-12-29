@@ -151,12 +151,10 @@ async function performEdgeFunctionRequest<TResponse = unknown>(
   const payload = await parseFunctionResponse(response)
 
   if (!response.ok) {
-    const message =
-      typeof payload === 'object' && payload !== null && 'message' in payload && typeof payload.message === 'string'
-        ? payload.message
-        : typeof payload === 'string'
-          ? payload
-          : `Falha ao chamar a função ${functionName}.`
+    let message = `Falha ao chamar a função ${functionName}.`
+    if (typeof payload === 'string') message = payload
+    else if (typeof payload?.error === 'string') message = payload.error
+    else if (typeof payload?.message === 'string') message = payload.message
 
     const error = new Error(message)
     ;(error as Error & { status?: number; payload?: unknown }).status = response.status

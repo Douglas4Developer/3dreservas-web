@@ -1,4 +1,4 @@
-import { mockLookupByToken, mockSignatures } from '../lib/mock'
+import { mockSignatures } from '../lib/mock'
 import { invokeEdgeFunction, isSupabaseConfigured, supabase } from '../lib/supabase'
 import type { CreateSignatureInput, Signature } from '../types/database'
 
@@ -57,27 +57,10 @@ export async function fetchSignatures(contractId: string): Promise<Signature[]> 
 
 export async function registerPublicSignature(input: CreateSignatureInput) {
   if (!isSupabaseConfigured || !supabase) {
-    const lookup = mockLookupByToken(input.token)
-    if (!lookup?.contract) throw new Error('Contrato não encontrado para esse link.')
-
-    return {
-      signature: {
-        id: `signature-${Date.now()}`,
-        contract_id: lookup.contract.id,
-        signer_role: 'client',
-        signer_name: input.signer_name,
-        signer_document: input.signer_document ?? null,
-        signed_at: new Date().toISOString(),
-        ip_address: '127.0.0.1',
-        user_agent: 'Demo Browser',
-        evidence_json: { method: 'typed_name', signature_data_url: input.signature_data_url ?? null },
-        document_hash: lookup.contract.document_hash ?? null,
-        created_at: new Date().toISOString(),
-      } satisfies Signature,
-    }
+    throw new Error('O modo demonstração não recebe documentos nem registra assinaturas.')
   }
 
-  return invokeEdgeFunction<{ signature: Signature }>('register-signature', {
+  return invokeEdgeFunction<{ signature: Signature; warning?: string }>('register-signature', {
     body: {
       ...input,
       signer_role: 'client',
@@ -105,13 +88,28 @@ export async function registerAdminSignature(input: { contractId: string; signer
     }
   }
 
-  return invokeEdgeFunction<{ signature: Signature }>('register-signature', {
+  // O PDF incorpora PNG. A rubrica padrão do painel é um SVG local.
+  let image = input.signature_data_url
+  if (image?.startsWith('data:image/svg+xml')) {
+    const rubric = new Image()
+    rubric.src = image
+    await rubric.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = 640
+    canvas.height = 220
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Não foi possível preparar a rubrica do locador.')
+    context.drawImage(rubric, 0, 0, canvas.width, canvas.height)
+    image = canvas.toDataURL('image/png')
+  }
+
+  return invokeEdgeFunction<{ signature: Signature; warning?: string }>('register-signature', {
     body: {
       contractId: input.contractId,
       signer_role: 'admin',
       signer_name: input.signer_name,
       signer_document: input.signer_document,
-      signature_data_url: input.signature_data_url,
+      signature_data_url: image,
     },
   })
 }
