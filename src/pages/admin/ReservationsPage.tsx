@@ -1,3 +1,4 @@
+import { TenantDocuments } from '../../components/contracts/TenantDocuments'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { StatusBadge } from '../../components/ui/StatusBadge'
@@ -53,6 +54,7 @@ export default function ReservationsPage() {
   const [paymentOrders, setPaymentOrders] = useState<PaymentOrder[]>([])
   const [spaceId, setSpaceId] = useState('')
   const [loading, setLoading] = useState(true)
+  const [docs, setDocs] = useState<Reservation | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -511,6 +513,7 @@ export default function ReservationsPage() {
 
   return (
     <div className="stack-lg">
+      {docs && <TenantDocuments key={docs.id} id={docs.id} customer={docs.customer_name} close={() => setDocs(null)} />}
       <PageHeader
         title="Reservas"
         description="Gestão completa do cliente, valores, período com vários dias, prorrogação por aditivo, checkout por cartão, Pix dedicado e edição dos dados contratuais."
@@ -844,6 +847,10 @@ export default function ReservationsPage() {
                                   {creatingPaymentFor === `${reservation.id}-card` ? 'Gerando cartão...' : 'Gerar Cartão'}
                                 </button>
 
+                                <button type="button" className="button button-secondary" onClick={event => {
+                                  event.currentTarget.closest('details')?.removeAttribute('open')
+                                  setDocs(reservation)
+                                }}>Documentos do Locatário</button>
                                 <span className="reservation-actions-group-title">Links</span>
                                 <a className="button button-secondary" href={`/minha-reserva/${reservation.public_link_token}`} target="_blank" rel="noreferrer">
                                   Abrir reserva

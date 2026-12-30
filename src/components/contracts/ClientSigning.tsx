@@ -209,6 +209,9 @@ export function ClientSigning({ token, contractId, hash, notice, customer, onSig
               <DocumentPhotoField side="Verso" value={back} onChange={setBack} />
             </>
           )}
+          {notice.version === '3de-lgpd-v2' && (
+            <p>Com a sua assinatura, guardamos as fotos e a data de nascimento em área privada até o fim do 30º dia após a locação para apurar ocorrências. Sem assinatura, a aprovação expira em sete dias. Leia os prazos e seus direitos abaixo.</p>
+          )}
           <details>
             <summary>Como o 3DEventos usa os documentos</summary>
             {notice.paragraphs.map((p) => (

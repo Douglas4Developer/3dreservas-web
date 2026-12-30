@@ -1,0 +1,8 @@
+dialog.tenant-docs{margin:auto;width:min(94vw,720px);max-height:90dvh;border:0;border-radius:18px;padding:0 20px 20px;color:#13243a;background:#fff;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;text-align:left}
+dialog.tenant-docs::backdrop,dialog.sign-wide::backdrop{background:#08172bc9}
+.tenant-docs header{position:sticky;top:0;background:white;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 0;border-bottom:1px solid #dde4ea}
+.tenant-docs section{padding:18px 0;border-top:1px solid #dde4ea}
+.tenant-docs p,.tenant-log{margin:10px 0;font-size:.93rem;line-height:1.5}
+.tenant-docs img{display:block;max-width:100%;height:auto;margin:12px auto}
+.tenant-log{border-left:3px solid #458678;padding-left:10px}
+@media print{dialog.tenant-docs,dialog.sign-wide{display:none!important}}

@@ -1,0 +1,14 @@
+dialog.sign-wide {position:fixed;inset:0;margin:auto;padding:0;border:none;width:100vw;height:100vh;width:100dvw;height:100dvh;max-width:none;max-height:none;overflow:hidden;background:#edf3f6;color:#122c42}
+.sign-surface{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:100vw;height:100vh;width:100dvw;height:100dvh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;padding:10px max(14px,env(safe-area-inset-left),env(safe-area-inset-right));user-select:none}
+.sign-tools{display:flex;gap:8px;justify-content:center;align-items:center}
+.sign-tools button{background:white;color:#183750;min-height:44px;border:1px solid #b8c8d3;padding:6px 14px;border-radius:12px;font-size:15px;cursor:pointer}
+.sign-tools button:last-child{background:#135c51;color:white}
+.sign-tools button:disabled{opacity:.45}
+.sign-surface canvas{box-sizing:border-box;touch-action:none;display:block;background:white;border:1px solid #7695a8;border-radius:12px;flex:none;width:min(93vw,calc((100vh - 110px)*2.514));width:min(91dvw,calc((100dvh - 110px)*2.514));height:auto;cursor:crosshair}
+.sign-surface small{text-align:center;font-size:13px}
+@media (orientation:portrait){
+.sign-surface{width:100vh;height:100vw;width:100dvh;height:100dvw;transform:translate(-50%,-50%) rotate(90deg)}
+.sign-surface canvas{width:min(91vh,calc((100vw - 110px)*2.514));width:min(91dvh,calc((100dvw - 110px)*2.514))}
+}
+body:has(dialog.sign-wide[open]),body:has(dialog.tenant-docs[open]){overflow:hidden}
+@media print{dialog.sign-wide{display:none!important}}
